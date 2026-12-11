@@ -26,9 +26,14 @@ Node.js 22.18+ / 23.6+（TypeScript を type stripping で実行します）
 ```sh
 npm ci
 npm run check:types  # tsc --noEmit
+npm run build        # dist/ に JS と型定義を出力（npm install / pack 時にも実行）
 npm test             # testscript → test.html
-npm run check        # 両方
+npm run check        # すべて
 ```
+
+ソースは type stripping でそのまま実行できますが、Node.js は `node_modules`
+内の `.ts` の型を取り除かないため、パッケージとしては `dist/` のビルド結果を
+公開します（`exports` は `dist/mod.js`）。
 
 PR では `Check` ワークフローが `npm run check` を、`Report` ワークフローが PR
 の差分に印を付けた `test.html` を作って artifact としてアップロードし、リンクを

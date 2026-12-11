@@ -5,15 +5,23 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./mod.ts"
+    ".": {
+      "types": "./dist/mod.d.ts",
+      "default": "./dist/mod.js"
+    }
   },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
     "check:types": "tsc --noEmit",
     "test": "node node_modules/@askua/testscript/cli.js -o test.html mod.ts src",
-    "check": "npm run check:types && npm test"
+    "check": "npm run check:types && npm run build && npm test"
   },
   "repository": {
     "type": "git",

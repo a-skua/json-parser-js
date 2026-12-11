@@ -331,6 +331,12 @@ export function toValue(node: Node): JsonValue {
   }
 }
 
+/** `c`（for...of で取り出した 1 文字）が対のないサロゲートかどうか。 */
+function isLoneSurrogate(c: string): boolean {
+  const code = c.charCodeAt(0);
+  return c.length === 1 && code >= 0xd800 && code <= 0xdfff;
+}
+
 /**
  * 文字列を JSON の文字列リテラルとして書き出す。
  *
@@ -368,6 +374,22 @@ export function toValue(node: Node): JsonValue {
  * ```test
  * ("é日本語😀"): '"é日本語😀"'
  * ```
+ *
+ * 対のないサロゲートは `\uXXXX` にする。そのまま UTF-8 で書き出すと U+FFFD
+ * に置き換わって、値が変わってしまうから。対になったサロゲートはそのまま。
+ *
+ * ```test
+ * ("\ud800"): '"\\ud800"'
+ * ("a\udfffb"): '"a\\udfffb"'
+ * ("\ude00\ud83d"): '"\\ude00\\ud83d"'
+ * ("\ud83d\ude00"): '"😀"'
+ * ```
+ *
+ * なので、解析した文字列を書き出すと、対のないサロゲートも元のテキストに戻る。
+ *
+ * ```test
+ * (toValue(parseNode('"\\ud800"')) as string): '"\\ud800"'
+ * ```
  */
 export function quote(s: string): string {
   let out = '"';
@@ -395,7 +417,7 @@ export function quote(s: string): string {
         out += "\\t";
         break;
       default:
-        out += c < " " ? "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0") : c;
+        out += c < " " || isLoneSurrogate(c) ? "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0") : c;
     }
   }
   return out + '"';
