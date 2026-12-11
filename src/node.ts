@@ -1,10 +1,53 @@
 /**
- * パーサ：トークンから {@link Node} の木を作り、JavaScript の値や JSON
- * テキストに変換する。
+ * 構文解析と変換：トークンから構文木（{@link Node}）を作り、JavaScript の値や
+ * JSON テキストに変換する。
  *
  * ```ts
  * const node = parseNode('{"a": [1, "x"]}');
- * console.log(node.type, toValue(node), stringify(node));
+ * console.log(node);
+ * console.log(toValue(node));
+ * console.log(stringify(node));
+ * ```
+ *
+ * ## 構文木
+ *
+ * {@link Node} は `type` で種類を見分ける判別共用体（discriminated union）。
+ *
+ * | `type` | 中身 |
+ * | --- | --- |
+ * | `"object"` | `members`：キーと値（{@link Member}）の配列。書かれた順で、重複も残る |
+ * | `"array"` | `elements`：要素のノードの配列 |
+ * | `"string"` | `value`：エスケープをデコードした文字列 |
+ * | `"number"` | `value`：数値、`raw`：書かれたときの文字列 |
+ * | `"boolean"` | `value`：`true` か `false` |
+ * | `"null"` | なし |
+ *
+ * `switch (node.type)` で分岐すると、TypeScript がそれぞれの中身の型を
+ * 絞り込んでくれる。
+ *
+ * ```ts
+ * function count(node: Node): number {
+ *   switch (node.type) {
+ *     case "array":
+ *       return 1 + node.elements.reduce((n, e) => n + count(e), 0);
+ *     case "object":
+ *       return 1 + node.members.reduce((n, m) => n + count(m.value), 0);
+ *     default:
+ *       return 1;
+ *   }
+ * }
+ * console.log(count(parseNode('{"a": [1, 2], "b": null}')));
+ * ```
+ *
+ * ## 文法
+ *
+ * 再帰下降で、次の文法どおりに読む。
+ *
+ * ```text
+ * value  = object | array | string | number | true | false | null
+ * object = "{" ( member ( "," member )* )? "}"
+ * member = string ":" value
+ * array  = "[" ( value ( "," value )* )? "]"
  * ```
  *
  * @module

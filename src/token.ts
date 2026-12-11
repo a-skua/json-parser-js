@@ -1,15 +1,34 @@
 /**
- * トークナイザ：JSON テキストを {@link Token} に分割する。
+ * 字句解析：JSON テキストをトークン（{@link Token}）に分割する。
  *
- * [json.org](https://www.json.org/json-ja.html) と RFC 8259 の文法に従う。
- * 数値と文字列は、[a-skua/json-parser](https://github.com/a-skua/json-parser)
- * と同じように小さな状態機械で読み取る。
+ * {@link parseNode} がこのモジュールを使って構文木を作る。ふつうは直接使う
+ * 必要はないが、字句解析の結果だけが欲しいときは {@link tokenize} を使う。
  *
  * ```ts
  * for (const t of tokenize('{"a": [1, true]}')) {
- *   console.log(t.type, t.value);
+ *   console.log(t.type, t.value, "at", t.offset);
  * }
  * ```
+ *
+ * ## トークンの種類
+ *
+ * | 種類（{@link TokenType}） | 例 |
+ * | --- | --- |
+ * | `LeftBrace` `RightBrace` `LeftBracket` `RightBracket` `Colon` `Comma` | `{` `}` `[` `]` `:` `,` |
+ * | `True` `False` `Null` | `true` `false` `null` |
+ * | `Number` | `-1.5e3` |
+ * | `String` | `"a\n"`（引用符も含む） |
+ * | `Whitespace` | 続いた空白（スペース、タブ、LF、CR）をまとめて 1 つ |
+ *
+ * ## 数値と文字列の読み方
+ *
+ * 数値と文字列は、Go 版と同じく小さな状態機械で 1 文字ずつ読む。数値の状態
+ * 遷移は {@link nextNumberState} にテストとして全部書いてあり、
+ * {@link readNumber} がそれを使う。文字列は {@link readString} が読み、
+ * {@link unescapeString} がエスケープをデコードする。
+ *
+ * トークナイザは文法（括弧の対応や値の並び）を検査しない。それは
+ * {@link parseNode} の仕事。
  *
  * @module
  */
@@ -44,14 +63,21 @@ export interface Token {
 }
 
 /**
- * 入力が正しい JSON でないときに投げられる。
+ * 入力が正しい JSON でないときに投げるエラー。
+ *
+ * `SyntaxError` のサブクラスなので、`JSON.parse` のエラーと同じく
+ * `instanceof SyntaxError` でも捕まえられる。`offset` は問題が見つかった位置
+ * （入力のインデックス、0 始まり）で、メッセージの末尾にも付く。
  *
  * ```ts
  * try {
  *   tokenize("[1, @]");
+ *   throw new Error("unreachable");
  * } catch (e) {
  *   if (!(e instanceof JsonSyntaxError)) throw e;
- *   console.log(e.message, e.offset);
+ *   if (!(e instanceof SyntaxError)) throw new Error("not a SyntaxError");
+ *   console.log(e.message); // Unexpected character '@' at offset 4
+ *   console.log(e.offset); // 4
  * }
  * ```
  */
@@ -563,12 +589,31 @@ const LITERALS: ReadonlyArray<[string, TokenType]> = [
 /**
  * トークンを 1 つずつ読み取る。
  *
+ * {@link tokenize} と違って、必要な分だけ読める。{@link Tokenizer#next} が
+ * `undefined` を返したら入力の終わり。
+ *
  * ```ts
  * const t = new Tokenizer("[1, 2]");
  * const types: string[] = [];
  * for (let token = t.next(); token; token = t.next()) types.push(token.type);
  * console.log(types.join(" "));
  * if (types.length !== 6) throw new Error("expected 6 tokens");
+ * ```
+ *
+ * 不正な文字に当たると、そこで {@link JsonSyntaxError} を投げる。それまでに
+ * 読んだトークンは使える。
+ *
+ * ```ts
+ * const t = new Tokenizer("[1, @]");
+ * const read: string[] = [];
+ * try {
+ *   for (let token = t.next(); token; token = t.next()) read.push(token.value);
+ *   throw new Error("unreachable");
+ * } catch (e) {
+ *   if (!(e instanceof JsonSyntaxError)) throw e;
+ *   console.log(e.message);
+ * }
+ * console.log(read); // [ '[', '1', ',', ' ' ]
  * ```
  */
 export class Tokenizer {

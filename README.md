@@ -4,8 +4,18 @@ TypeScript で書いた JSON パーサです。組み込みの `JSON` API は使
 Go 版の [a-skua/json-parser](https://github.com/a-skua/json-parser) を参考に、
 トークナイザ（数値・文字列は状態機械）→ 構文木 → JavaScript の値、の順に処理します。
 
+## インストール
+
+Node.js 22.18+ / 23.6+ が必要です。npm には公開していないので GitHub から入れます。
+
+```sh
+npm install github:a-skua/json-parser-js
+```
+
+## 使い方
+
 ```ts
-import { parse, parseNode, stringify } from "./mod.ts";
+import { parse, parseNode, stringify } from "json-parser";
 
 parse('{"a": [1, true, null]}'); // { a: [1, true, null] }
 stringify(parseNode(' [ 1.0 , "x" ] ')); // '[1.0,"x"]'
@@ -16,7 +26,7 @@ stringify(parseNode(' [ 1.0 , "x" ] ')); // '[1.0,"x"]'
 - `tokenize(text)` / `Tokenizer`: トークン列
 - 不正な入力は `JsonSyntaxError`（`SyntaxError` のサブクラス、`offset` 付き）を投げます
 
-仕様とテストは JSDoc に書いてあり、[testscript](https://jsr.io/@askua/testscript)
+使い方の詳しい説明、仕様、テストは JSDoc に書いてあり、[testscript](https://jsr.io/@askua/testscript)
 で実行してドキュメントと結果を `test.html` にまとめます。
 
 ## 開発
