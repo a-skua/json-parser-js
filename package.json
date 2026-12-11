@@ -28,7 +28,7 @@
     "url": "git+https://github.com/a-skua/json-parser-js.git"
   },
   "devDependencies": {
-    "@askua/testscript": "npm:@jsr/askua__testscript@^0.1.4",
+    "@askua/testscript": "npm:@jsr/askua__testscript@^0.1.5",
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }
