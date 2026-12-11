@@ -1,0 +1,39 @@
+# json-parser-js
+
+TypeScript で書いた JSON パーサです。組み込みの `JSON` API は使っていません。
+Go 版の [a-skua/json-parser](https://github.com/a-skua/json-parser) を参考に、
+トークナイザ（数値・文字列は状態機械）→ 構文木 → JavaScript の値、の順に処理します。
+
+```ts
+import { parse, parseNode, stringify } from "./mod.ts";
+
+parse('{"a": [1, true, null]}'); // { a: [1, true, null] }
+stringify(parseNode(' [ 1.0 , "x" ] ')); // '[1.0,"x"]'
+```
+
+- `parse(text)`: JSON テキスト → JavaScript の値（`JSON.parse` 相当、reviver なし）
+- `parseNode(text)` / `toValue(node)` / `stringify(node)`: 構文木を扱う API
+- `tokenize(text)` / `Tokenizer`: トークン列
+- 不正な入力は `JsonSyntaxError`（`SyntaxError` のサブクラス、`offset` 付き）を投げます
+
+仕様とテストは JSDoc に書いてあり、[testscript](https://jsr.io/@askua/testscript)
+で実行してドキュメントと結果を `test.html` にまとめます。
+
+## 開発
+
+Node.js 22.18+ / 23.6+（TypeScript を type stripping で実行します）
+
+```sh
+npm ci
+npm run check:types  # tsc --noEmit
+npm test             # testscript → test.html
+npm run check        # 両方
+```
+
+PR では `Check` ワークフローが `npm run check` を、`Report` ワークフローが PR
+の差分に印を付けた `test.html` を作って artifact としてアップロードし、リンクを
+PR にコメントします。
+
+## License
+
+[MIT](LICENSE)
