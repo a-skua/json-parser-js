@@ -1,6 +1,6 @@
 /**
- * The parser: builds a tree of {@link Node}s from tokens, then turns it into
- * JavaScript values or back into JSON text.
+ * パーサ：トークンから {@link Node} の木を作り、JavaScript の値や JSON
+ * テキストに変換する。
  *
  * ```ts
  * const node = parseNode('{"a": [1, "x"]}');
@@ -12,49 +12,49 @@
 
 import { JsonSyntaxError, type Token, Tokenizer, TokenType, unescapeString } from "./token.ts";
 
-/** A JSON object: its members in the order they are written. */
+/** JSON のオブジェクト。メンバーは書かれた順に並ぶ。 */
 export interface ObjectNode {
   type: "object";
   members: Member[];
 }
 
-/** A member of an {@link ObjectNode}. */
+/** {@link ObjectNode} のメンバー。 */
 export interface Member {
   key: string;
   value: Node;
 }
 
-/** A JSON array. */
+/** JSON の配列。 */
 export interface ArrayNode {
   type: "array";
   elements: Node[];
 }
 
-/** A JSON string, with its escapes decoded. */
+/** JSON の文字列。エスケープはデコード済み。 */
 export interface StringNode {
   type: "string";
   value: string;
 }
 
-/** A JSON number, with the text it was written as. */
+/** JSON の数値。書かれたときの文字列も持つ。 */
 export interface NumberNode {
   type: "number";
   value: number;
   raw: string;
 }
 
-/** `true` or `false`. */
+/** `true` または `false`。 */
 export interface BooleanNode {
   type: "boolean";
   value: boolean;
 }
 
-/** `null`. */
+/** `null`。 */
 export interface NullNode {
   type: "null";
 }
 
-/** Any JSON value. */
+/** JSON の任意の値。 */
 export type Node =
   | ObjectNode
   | ArrayNode
@@ -63,7 +63,7 @@ export type Node =
   | BooleanNode
   | NullNode;
 
-/** The JavaScript value of a JSON value. */
+/** JSON の値に対応する JavaScript の値。 */
 export type JsonValue =
   | null
   | boolean
@@ -72,7 +72,7 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-/** Reads the tokens of a value, skipping whitespace. */
+/** 空白を読み飛ばしながら、値のトークンを読む。 */
 class Parser {
   #tokenizer: Tokenizer;
   #peeked: Token | undefined;
@@ -81,7 +81,7 @@ class Parser {
     this.#tokenizer = new Tokenizer(input);
   }
 
-  /** The next token that is not whitespace, without consuming it. */
+  /** 空白でない次のトークン。消費はしない。 */
   peek(): Token | undefined {
     if (this.#peeked) return this.#peeked;
     let t = this.#tokenizer.next();
@@ -89,14 +89,14 @@ class Parser {
     return this.#peeked = t;
   }
 
-  /** The next token that is not whitespace. */
+  /** 空白でない次のトークン。 */
   take(): Token | undefined {
     const t = this.peek();
     this.#peeked = undefined;
     return t;
   }
 
-  /** Takes the next token, which must be of type `type`. */
+  /** 次のトークンを取り出す。種類は `type` でなければならない。 */
   expect(type: TokenType, what: string): Token {
     const t = this.take();
     if (t?.type !== type) throw this.unexpected(t, what);
@@ -132,7 +132,7 @@ class Parser {
     }
   }
 
-  /** array = '[' ( value ( ',' value )* )? ']', after the '[' */
+  /** array = '[' ( value ( ',' value )* )? ']'（'[' の後から読む） */
   array(): ArrayNode {
     const elements: Node[] = [];
     if (this.peek()?.type === TokenType.RightBracket) {
@@ -148,7 +148,7 @@ class Parser {
     return { type: "array", elements };
   }
 
-  /** object = '{' ( member ( ',' member )* )? '}', after the '{' */
+  /** object = '{' ( member ( ',' member )* )? '}'（'{' の後から読む） */
   object(): ObjectNode {
     const members: Member[] = [];
     if (this.peek()?.type === TokenType.RightBrace) {
@@ -168,29 +168,99 @@ class Parser {
 }
 
 /**
- * Parses JSON text into a tree of {@link Node}s. The text must hold exactly
- * one value, with whitespace around it allowed. Throws
- * {@link JsonSyntaxError} otherwise.
+ * JSON テキストを解析して {@link Node} の木を作る。テキストはちょうど 1 つの
+ * 値でなければならない（前後の空白は可）。そうでなければ
+ * {@link JsonSyntaxError} を投げる。
+ *
+ * リテラルは `null` と `boolean` のノードになる。
  *
  * ```test
  * ("null"): { type: "null" }
- * (" true "): { type: "boolean", value: true }
+ * ("true"): { type: "boolean", value: true }
+ * ("false"): { type: "boolean", value: false }
+ * ```
+ *
+ * 数値のノードは、値と書かれたときの文字列の両方を持つ。
+ *
+ * ```test
+ * ("42"): { type: "number", value: 42, raw: "42" }
+ * ("1.0"): { type: "number", value: 1, raw: "1.0" }
  * ("-1.5e2"): { type: "number", value: -150, raw: "-1.5e2" }
+ * ```
+ *
+ * 文字列のノードは、エスケープをデコードした値を持つ。
+ *
+ * ```test
  * ('"a\\tb"'): { type: "string", value: "a\tb" }
+ * ('"\\u3042"'): { type: "string", value: "あ" }
+ * ```
+ *
+ * 配列は要素のノードを、オブジェクトはメンバー（キーと値）を、書かれた順に持つ。
+ *
+ * ```test
  * ("[]"): { type: "array", elements: [] }
- * ('{"a": [1]}'): { type: "object", members: [{ key: "a", value: { type: "array", elements: [{ type: "number", value: 1, raw: "1" }] } }] }
- * // Duplicate keys are kept, in order
+ * ("[1, true]"): { type: "array", elements: [{ type: "number", value: 1, raw: "1" }, { type: "boolean", value: true }] }
+ * ("{}"): { type: "object", members: [] }
+ * ('{"a": null, "b": "x"}'): { type: "object", members: [{ key: "a", value: { type: "null" } }, { key: "b", value: { type: "string", value: "x" } }] }
+ * ```
+ *
+ * 入れ子にもできる。
+ *
+ * ```test
+ * ('{"a": [[]]}'): { type: "object", members: [{ key: "a", value: { type: "array", elements: [{ type: "array", elements: [] }] } }] }
+ * ```
+ *
+ * 値の前後やトークンの間には、空白を置ける。
+ *
+ * ```test
+ * (" \n\ttrue\r\n "): { type: "boolean", value: true }
+ * ("[ 1 ]"): { type: "array", elements: [{ type: "number", value: 1, raw: "1" }] }
+ * ```
+ *
+ * オブジェクトに同じキーが複数あっても、順番どおりにすべて残る（どれを使うかは
+ * {@link toValue} が決める）。
+ *
+ * ```test
  * ('{"a": 1, "a": 2}'): { type: "object", members: [{ key: "a", value: { type: "number", value: 1, raw: "1" } }, { key: "a", value: { type: "number", value: 2, raw: "2" } }] }
+ * ```
+ *
+ * 値がない、または値の後に余計なものがあるとエラー。
+ *
+ * ```test
+ * (""): throws
+ * ("   "): throws
+ * ("1 2"): throws
+ * ("[] []"): throws
+ * ("[]]"): throws
+ * ```
+ *
+ * 配列の要素はカンマで区切る。カンマの前後には値が必要で、末尾のカンマは
+ * 書けない。
+ *
+ * ```test
+ * ("[1 2]"): throws
  * ("[1,]"): throws
  * ("[,1]"): throws
- * ("[1 2]"): throws
- * ('{"a" 1}'): throws
- * ('{"a": 1,}'): throws
+ * ("[1,,2]"): throws
+ * ```
+ *
+ * オブジェクトのキーは文字列だけ。キーと値は `:` で、メンバーはカンマで区切る。
+ *
+ * ```test
  * ("{1: 2}"): throws
+ * ("{a: 1}"): throws
+ * ('{"a" 1}'): throws
+ * ('{"a": }'): throws
+ * ('{"a": 1 "b": 2}'): throws
+ * ('{"a": 1,}'): throws
+ * ```
+ *
+ * 閉じていない配列やオブジェクトはエラー。
+ *
+ * ```test
  * ("[1"): throws
- * ("1 2"): throws
- * (""): throws
- * ("truex"): throws
+ * ('{"a": 1'): throws
+ * ("[{]}"): throws
  * ```
  */
 export function parseNode(input: string): Node {
@@ -202,15 +272,32 @@ export function parseNode(input: string): Node {
 }
 
 /**
- * Turns a {@link Node} into a JavaScript value. When a key appears more than
- * once, the last one wins. A `"__proto__"` key becomes an own property, not
- * the prototype.
+ * {@link Node} を JavaScript の値に変換する。
+ *
+ * リテラル、数値、文字列は、その値になる。
  *
  * ```test
  * ({ type: "null" }): null
+ * ({ type: "boolean", value: true }): true
+ * ({ type: "number", value: -0.5, raw: "-0.5" }): -0.5
+ * ({ type: "string", value: "x" }): "x"
+ * ```
+ *
+ * 配列は配列に、オブジェクトはプレーンなオブジェクトになる。
+ *
+ * ```test
  * ({ type: "array", elements: [{ type: "boolean", value: false }, { type: "string", value: "x" }] }): [false, "x"]
  * ({ type: "object", members: [{ key: "a", value: { type: "null" } }] }): { a: null }
+ * (parseNode('{"a": [1, {"b": []}]}')): { a: [1, { b: [] }] }
  * ```
+ *
+ * 同じキーが複数あるときは、最後のものが勝つ。
+ *
+ * ```test
+ * (parseNode('{"a": 1, "b": 2, "a": 3}')): { a: 3, b: 2 }
+ * ```
+ *
+ * `"__proto__"` キーはプロトタイプを書き換えず、自身のプロパティになる。
  *
  * ```ts
  * const v = toValue(parseNode('{"__proto__": {"polluted": true}}')) as Record<string, unknown>;
@@ -245,13 +332,41 @@ export function toValue(node: Node): JsonValue {
 }
 
 /**
- * Writes a string as a JSON string literal.
+ * 文字列を JSON の文字列リテラルとして書き出す。
+ *
+ * 普通の文字は、引用符で囲むだけ。
  *
  * ```test
  * ("abc"): '"abc"'
- * ('say "hi"\n'): '"say \\"hi\\"\\n"'
- * ("\u0001"): '"\\u0001"'
- * ("é😀"): '"é😀"'
+ * (""): '""'
+ * ```
+ *
+ * `"` と `\` はエスケープする。`/` はエスケープしない。
+ *
+ * ```test
+ * ('say "hi"'): '"say \\"hi\\""'
+ * ("a\\b"): '"a\\\\b"'
+ * ("a/b"): '"a/b"'
+ * ```
+ *
+ * 1 文字のエスケープがある制御文字は、それを使う。
+ *
+ * ```test
+ * ("\b\f\n\r\t"): '"\\b\\f\\n\\r\\t"'
+ * ```
+ *
+ * それ以外の U+0000〜U+001F は `\u00XX` にする。DEL（U+007F）はそのまま。
+ *
+ * ```test
+ * ("\u0000"): '"\\u0000"'
+ * ("\u001f"): '"\\u001f"'
+ * ("\u007f"): '"\u007f"'
+ * ```
+ *
+ * ASCII 以外の文字は、エスケープせずにそのまま書く。
+ *
+ * ```test
+ * ("é日本語😀"): '"é日本語😀"'
  * ```
  */
 export function quote(s: string): string {
@@ -287,13 +402,35 @@ export function quote(s: string): string {
 }
 
 /**
- * Writes a {@link Node} as compact JSON text. Numbers keep the text they
- * were written as.
+ * {@link Node} を空白なしの JSON テキストとして書き出す。
+ *
+ * リテラルと文字列はそのまま書き出す。文字列は {@link quote} でエスケープする。
  *
  * ```test
- * (parseNode(' { "a" : [ 1.0 , true , null ] , "b" : "x\\ny" } ')): '{"a":[1.0,true,null],"b":"x\\ny"}'
+ * ({ type: "null" }): "null"
+ * ({ type: "boolean", value: false }): "false"
+ * ({ type: "string", value: "a\nb" }): '"a\\nb"'
+ * ```
+ *
+ * 数値は書かれたときの文字列のまま。`1.0` は `1` にならない。
+ *
+ * ```test
+ * ({ type: "number", value: 1, raw: "1.0" }): "1.0"
+ * (parseNode("-1.5E+3")): "-1.5E+3"
+ * ```
+ *
+ * 配列とオブジェクトは、空白を入れずに書き出す。
+ *
+ * ```test
  * (parseNode("[]")): "[]"
  * (parseNode("{}")): "{}"
+ * (parseNode(' { "a" : [ 1.0 , true , null ] , "b" : "x\\ny" } ')): '{"a":[1.0,true,null],"b":"x\\ny"}'
+ * ```
+ *
+ * オブジェクトの重複したキーも、書かれた順に残る。
+ *
+ * ```test
+ * (parseNode('{"a": 1, "a": 2}')): '{"a":1,"a":2}'
  * ```
  */
 export function stringify(node: Node): string {

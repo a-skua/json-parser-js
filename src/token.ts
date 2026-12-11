@@ -1,9 +1,9 @@
 /**
- * The tokenizer: splits JSON text into {@link Token}s.
+ * トークナイザ：JSON テキストを {@link Token} に分割する。
  *
- * It follows the grammar of [json.org](https://www.json.org/json-en.html)
- * and RFC 8259. Numbers and strings are read by small state machines, like
- * the ones of [a-skua/json-parser](https://github.com/a-skua/json-parser).
+ * [json.org](https://www.json.org/json-ja.html) と RFC 8259 の文法に従う。
+ * 数値と文字列は、[a-skua/json-parser](https://github.com/a-skua/json-parser)
+ * と同じように小さな状態機械で読み取る。
  *
  * ```ts
  * for (const t of tokenize('{"a": [1, true]}')) {
@@ -14,7 +14,7 @@
  * @module
  */
 
-/** The kinds of {@link Token}. */
+/** {@link Token} の種類。 */
 export const TokenType = {
   Whitespace: "Whitespace",
   True: "True",
@@ -30,21 +30,21 @@ export const TokenType = {
   RightBracket: "RightBracket",
 } as const;
 
-/** One of the values of {@link TokenType}. */
+/** {@link TokenType} の値のいずれか。 */
 export type TokenType = typeof TokenType[keyof typeof TokenType];
 
-/** A piece of JSON text. */
+/** JSON テキストの断片。 */
 export interface Token {
-  /** What the token is. */
+  /** トークンの種類。 */
   type: TokenType;
-  /** The text of the token, as written (strings keep their quotes). */
+  /** 書かれたままのトークンの文字列（文字列トークンは引用符を含む）。 */
   value: string;
-  /** Where the token starts, as an index of the input (UTF-16 code units). */
+  /** トークンの開始位置。入力のインデックス（UTF-16 コード単位）。 */
   offset: number;
 }
 
 /**
- * Thrown when the input is not valid JSON.
+ * 入力が正しい JSON でないときに投げられる。
  *
  * ```ts
  * try {
@@ -56,7 +56,7 @@ export interface Token {
  * ```
  */
 export class JsonSyntaxError extends SyntaxError {
-  /** Where the error was found, as an index of the input. */
+  /** エラーが見つかった位置。入力のインデックス。 */
   readonly offset: number;
 
   constructor(message: string, offset: number) {
@@ -67,15 +67,32 @@ export class JsonSyntaxError extends SyntaxError {
 }
 
 /**
- * Whether `c` is JSON whitespace: space, tab, line feed or carriage return.
+ * `c` が JSON の空白かどうか。
+ *
+ * JSON で空白として扱われるのは、スペース、タブ、LF、CR の 4 文字だけ。
  *
  * ```test
  * (" "): true
  * ("\t"): true
  * ("\n"): true
  * ("\r"): true
- * // Other Unicode spaces are not JSON whitespace
+ * ```
+ *
+ * 全角スペースやノーブレークスペースのような Unicode の空白、垂直タブ、
+ * 改ページは JSON の空白ではない。
+ *
+ * ```test
+ * ("　"): false
  * (" "): false
+ * ("\v"): false
+ * ("\f"): false
+ * ```
+ *
+ * 1 文字ずつ判定するので、空文字列や 2 文字以上の文字列は `false` になる。
+ *
+ * ```test
+ * (""): false
+ * ("  "): false
  * ("a"): false
  * ```
  */
@@ -84,13 +101,33 @@ export function isWhitespace(c: string): boolean {
 }
 
 /**
- * Whether `c` is an ASCII digit.
+ * `c` が ASCII の数字（`0`〜`9`）かどうか。
  *
  * ```test
  * ("0"): true
+ * ("5"): true
  * ("9"): true
- * ("a"): false
+ * ```
+ *
+ * `0` と `9` のすぐ外側の文字（`/` と `:`）は数字ではない。
+ *
+ * ```test
+ * ("/"): false
+ * (":"): false
+ * ```
+ *
+ * アラビア・インド数字や全角数字も、JSON の数値には使えないので `false`。
+ *
+ * ```test
  * ("٣"): false
+ * ("５"): false
+ * ```
+ *
+ * 1 文字でなければ `false`。
+ *
+ * ```test
+ * (""): false
+ * ("12"): false
  * ```
  */
 export function isDigit(c: string): boolean {
@@ -98,39 +135,118 @@ export function isDigit(c: string): boolean {
 }
 
 /**
- * Whether `c` is a hexadecimal digit.
+ * `c` が 16 進数の数字かどうか。`\uXXXX` エスケープの検査に使う。
+ *
+ * 数字と、大文字・小文字の `a`〜`f` が 16 進数の数字。
  *
  * ```test
- * ("7"): true
+ * ("0"): true
+ * ("9"): true
  * ("a"): true
+ * ("f"): true
+ * ("A"): true
  * ("F"): true
+ * ```
+ *
+ * `f` の次の `g` や、範囲のすぐ外側の記号は 16 進数の数字ではない。
+ *
+ * ```test
  * ("g"): false
+ * ("G"): false
+ * ("@"): false
+ * ("`"): false
  * ```
  */
 export function isHex(c: string): boolean {
   return isDigit(c) || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
 }
 
-/** States of the number state machine. */
-const NumberState = {
-  Start: 0,
-  Sign: 1,
-  Zero: 2,
-  Integer: 3,
-  FractionSymbol: 4,
-  Fraction: 5,
-  ExponentSymbol: 6,
-  ExponentSign: 7,
-  Exponent: 8,
-  End: 9,
+/** 数値の状態機械の状態。{@link nextNumberState} で遷移する。 */
+export const NumberState = {
+  Start: "Start",
+  Sign: "Sign",
+  Zero: "Zero",
+  Integer: "Integer",
+  FractionSymbol: "FractionSymbol",
+  Fraction: "Fraction",
+  ExponentSymbol: "ExponentSymbol",
+  ExponentSign: "ExponentSign",
+  Exponent: "Exponent",
+  End: "End",
 } as const;
-type NumberState = typeof NumberState[keyof typeof NumberState];
+/** {@link NumberState} の値のいずれか。 */
+export type NumberState = typeof NumberState[keyof typeof NumberState];
 
 /**
- * Moves the number state machine by one character. Returns `undefined` when
- * `c` cannot come next.
+ * 数値の状態機械を 1 文字進める。`c` が次に来られない文字なら `undefined`
+ * を返す。{@link readNumber} はこれを 1 文字ずつ呼んで数値を読む。
+ *
+ * 数値は `-`、`0`、または `1`〜`9` で始まる。`+` や `.` では始められない。
+ *
+ * ```test
+ * (NumberState.Start, "-"): NumberState.Sign
+ * (NumberState.Start, "0"): NumberState.Zero
+ * (NumberState.Start, "7"): NumberState.Integer
+ * (NumberState.Start, "+"): undefined
+ * (NumberState.Start, "."): undefined
+ * ```
+ *
+ * `-` の後には数字が必要。
+ *
+ * ```test
+ * (NumberState.Sign, "0"): NumberState.Zero
+ * (NumberState.Sign, "7"): NumberState.Integer
+ * (NumberState.Sign, "-"): undefined
+ * ```
+ *
+ * 先頭の `0` の後に続けられるのは、小数点と指数だけ。数字が来るとそこで数値は
+ * 終わる（`01` は `0` と `1` の 2 つになり、パーサがエラーにする）。
+ *
+ * ```test
+ * (NumberState.Zero, "."): NumberState.FractionSymbol
+ * (NumberState.Zero, "e"): NumberState.ExponentSymbol
+ * (NumberState.Zero, "1"): NumberState.End
+ * (NumberState.Zero, ","): NumberState.End
+ * ```
+ *
+ * 整数部には数字が続き、小数点か指数に進むか、それ以外の文字で終わる。
+ *
+ * ```test
+ * (NumberState.Integer, "9"): NumberState.Integer
+ * (NumberState.Integer, "."): NumberState.FractionSymbol
+ * (NumberState.Integer, "E"): NumberState.ExponentSymbol
+ * (NumberState.Integer, "]"): NumberState.End
+ * ```
+ *
+ * 小数点の後には数字が 1 つ以上必要。小数部の後は指数に進むか、終わる。
+ *
+ * ```test
+ * (NumberState.FractionSymbol, "5"): NumberState.Fraction
+ * (NumberState.FractionSymbol, "e"): undefined
+ * (NumberState.Fraction, "5"): NumberState.Fraction
+ * (NumberState.Fraction, "e"): NumberState.ExponentSymbol
+ * (NumberState.Fraction, "."): NumberState.End
+ * ```
+ *
+ * 指数記号の後には、符号を 1 つ置いてもよい。その後には数字が必要。
+ *
+ * ```test
+ * (NumberState.ExponentSymbol, "+"): NumberState.ExponentSign
+ * (NumberState.ExponentSymbol, "-"): NumberState.ExponentSign
+ * (NumberState.ExponentSymbol, "3"): NumberState.Exponent
+ * (NumberState.ExponentSymbol, "x"): undefined
+ * (NumberState.ExponentSign, "3"): NumberState.Exponent
+ * (NumberState.ExponentSign, "+"): undefined
+ * ```
+ *
+ * 指数部は数字が続く限り続き、それ以外の文字で終わる。
+ *
+ * ```test
+ * (NumberState.Exponent, "3"): NumberState.Exponent
+ * (NumberState.Exponent, "e"): NumberState.End
+ * ```
  */
-function nextNumberState(s: NumberState, c: string): NumberState | undefined {
+export function nextNumberState(s: NumberState, c: string): NumberState | undefined {
   const isExp = c === "e" || c === "E";
   switch (s) {
     case NumberState.Start: // '-' | '0' | [1-9]
@@ -173,7 +289,7 @@ function nextNumberState(s: NumberState, c: string): NumberState | undefined {
   }
 }
 
-/** The states a number may end in. */
+/** 数値を終えてよい状態かどうか。 */
 function isCompleteNumber(s: NumberState): boolean {
   return s === NumberState.Zero || s === NumberState.Integer ||
     s === NumberState.Fraction || s === NumberState.Exponent ||
@@ -181,18 +297,50 @@ function isCompleteNumber(s: NumberState): boolean {
 }
 
 /**
- * Reads the number at `offset` of `input` and returns its text.
+ * `input` の `offset` から数値を読み取り、その文字列を返す。
+ *
+ * 整数、負の数、小数、指数表記を読める。
  *
  * ```test
  * ("0", 0): "0"
- * ("-12.5e+3,", 0): "-12.5e+3"
+ * ("42", 0): "42"
+ * ("-7", 0): "-7"
+ * ("3.14", 0): "3.14"
+ * ("1e10", 0): "1e10"
+ * ("6.02E+23", 0): "6.02E+23"
+ * ("-1.5e-3", 0): "-1.5e-3"
+ * ```
+ *
+ * 数値の後に続く文字は読まない。`offset` で途中から読み始めることもできる。
+ *
+ * ```test
+ * ("12,", 0): "12"
  * ("[1E2]", 1): "1E2"
- * // A leading zero ends the number: what follows is another token
+ * ("-0.5}", 0): "-0.5"
+ * ```
+ *
+ * 先頭の `0` の後に数字が続くと、`0` だけで数値は終わる。
+ *
+ * ```test
  * ("012", 0): "0"
+ * ```
+ *
+ * 途中で終わる数値はエラー。
+ *
+ * ```test
+ * // 符号だけ
  * ("-", 0): throws
+ * // 小数点の後に数字がない
  * ("1.", 0): throws
  * ("1.e3", 0): throws
+ * // 指数の後に数字がない
  * ("1e", 0): throws
+ * ("1e+", 0): throws
+ * ```
+ *
+ * `+` や `.` からは始められない。
+ *
+ * ```test
  * ("+1", 0): throws
  * (".5", 0): throws
  * ```
@@ -214,7 +362,7 @@ export function readNumber(input: string, offset: number): string {
   return input.slice(offset, i);
 }
 
-/** States of the string state machine. */
+/** 文字列の状態機械の状態。 */
 const StringState = {
   Start: 0,
   Codepoint: 1,
@@ -225,22 +373,65 @@ const StringState = {
 type StringState = typeof StringState[keyof typeof StringState];
 
 /**
- * Reads the string at `offset` of `input` and returns its text with the
- * quotes. Escapes are checked but not decoded: see {@link unescapeString}.
+ * `input` の `offset` から文字列を読み取り、引用符付きで返す。エスケープは
+ * 検査するがデコードはしない（{@link unescapeString} を参照）。
+ *
+ * 閉じる `"` までを読む。後に続く文字は読まない。
  *
  * ```test
  * ('"abc"', 0): '"abc"'
- * ('["a\\"b"]', 1): '"a\\"b"'
- * ('"\\u00e9\\n"', 0): '"\\u00e9\\n"'
+ * ('""', 0): '""'
+ * ('["x", "y"]', 1): '"x"'
+ * ('["x", "y"]', 6): '"y"'
+ * ```
+ *
+ * `\` の後の文字は、閉じる `"` とは見なさない。
+ *
+ * ```test
+ * ('"a\\"b"', 0): '"a\\"b"'
+ * ('"\\\\"', 0): '"\\\\"'
+ * ```
+ *
+ * 使えるエスケープは `\"` `\\` `\/` `\b` `\f` `\n` `\r` `\t` と、16 進数 4 桁の
+ * `\uXXXX`。
+ *
+ * ```test
+ * ('"\\"\\\\\\/\\b\\f\\n\\r\\t"', 0): '"\\"\\\\\\/\\b\\f\\n\\r\\t"'
+ * ('"\\u00e9\\u00E9"', 0): '"\\u00e9\\u00E9"'
+ * ```
+ *
+ * ASCII 以外の文字や DEL（U+007F）は、そのまま書ける。
+ *
+ * ```test
  * ('"日本語"', 0): '"日本語"'
- * // Not closed
+ * ('"😀"', 0): '"😀"'
+ * ('"\u007f"', 0): '"\u007f"'
+ * ```
+ *
+ * 閉じていない文字列や、`"` で始まらない入力はエラー。
+ *
+ * ```test
  * ('"abc', 0): throws
- * // Unknown escape
+ * ('"abc\\"', 0): throws
+ * ("abc", 0): throws
+ * ```
+ *
+ * 不明なエスケープや、桁の足りない・16 進数でない `\u` はエラー。
+ *
+ * ```test
  * ('"\\x"', 0): throws
- * // Too few hex digits
+ * ('"\\U0041"', 0): throws
  * ('"\\u12"', 0): throws
- * // Control characters must be escaped
+ * ('"\\uZZZZ"', 0): throws
+ * ```
+ *
+ * U+0000〜U+001F の制御文字は、エスケープせずに書くとエラー。
+ *
+ * ```test
  * ('"a\nb"', 0): throws
+ * ('"a\tb"', 0): throws
+ * ('"\u0000"', 0): throws
+ * ('"\u001f"', 0): throws
  * ```
  */
 export function readString(input: string, offset: number): string {
@@ -284,7 +475,7 @@ export function readString(input: string, offset: number): string {
   return input.slice(offset, i);
 }
 
-/** The characters that `\` escapes into. */
+/** `\` によるエスケープが表す文字。 */
 const ESCAPES: Readonly<Record<string, string>> = {
   '"': '"',
   "\\": "\\",
@@ -297,16 +488,40 @@ const ESCAPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Decodes a string token (with its quotes) into the string it stands for.
- * `\uXXXX` escapes of a surrogate pair become one character.
+ * 文字列トークン（引用符付き）を、それが表す文字列にデコードする。
+ *
+ * エスケープがなければ、引用符を外すだけ。
  *
  * ```test
  * ('"abc"'): "abc"
- * ('"a\\nb"'): "a\nb"
- * ('"\\"\\\\\\/\\b\\f\\r\\t"'): "\"\\/\b\f\r\t"
- * ('"\\u00e9"'): "é"
- * ('"\\ud83d\\ude00"'): "😀"
  * ('""'): ""
+ * ('"日本語"'): "日本語"
+ * ```
+ *
+ * 1 文字のエスケープは、それぞれが表す文字になる。`\/` は `/` になる。
+ *
+ * ```test
+ * ('"a\\nb"'): "a\nb"
+ * ('"\\""'): '"'
+ * ('"\\\\"'): "\\"
+ * ('"\\/"'): "/"
+ * ('"\\b\\f\\r\\t"'): "\b\f\r\t"
+ * ```
+ *
+ * `\uXXXX` はその UTF-16 コード単位になる。16 進数の大文字・小文字は問わない。
+ *
+ * ```test
+ * ('"\\u0041"'): "A"
+ * ('"\\u00e9\\u00E9"'): "éé"
+ * ('"\\u3042"'): "あ"
+ * ```
+ *
+ * サロゲートペアの 2 つのエスケープは、合わせて 1 文字になる。対のない
+ * サロゲートは、`JSON.parse` と同じくそのまま残す。
+ *
+ * ```test
+ * ('"\\ud83d\\ude00"'): "😀"
+ * ('"\\ud800"'): "\ud800"
  * ```
  */
 export function unescapeString(token: string): string {
@@ -328,7 +543,7 @@ export function unescapeString(token: string): string {
   return out;
 }
 
-/** The single-character tokens. */
+/** 1 文字のトークン。 */
 const PUNCTUATION: Readonly<Record<string, TokenType>> = {
   "{": TokenType.LeftBrace,
   "}": TokenType.RightBrace,
@@ -338,7 +553,7 @@ const PUNCTUATION: Readonly<Record<string, TokenType>> = {
   ",": TokenType.Comma,
 };
 
-/** The literal names. */
+/** リテラル名。 */
 const LITERALS: ReadonlyArray<[string, TokenType]> = [
   ["true", TokenType.True],
   ["false", TokenType.False],
@@ -346,7 +561,7 @@ const LITERALS: ReadonlyArray<[string, TokenType]> = [
 ];
 
 /**
- * Reads tokens one by one.
+ * トークンを 1 つずつ読み取る。
  *
  * ```ts
  * const t = new Tokenizer("[1, 2]");
@@ -364,14 +579,14 @@ export class Tokenizer {
     this.#input = input;
   }
 
-  /** Where the next token starts. */
+  /** 次のトークンの開始位置。 */
   get offset(): number {
     return this.#offset;
   }
 
   /**
-   * The next token, or `undefined` at the end of the input. Throws
-   * {@link JsonSyntaxError} when the input is not a token.
+   * 次のトークン。入力の終わりでは `undefined`。入力がトークンでなければ
+   * {@link JsonSyntaxError} を投げる。
    */
   next(): Token | undefined {
     const input = this.#input;
@@ -410,18 +625,56 @@ export class Tokenizer {
 }
 
 /**
- * Splits `input` into tokens, whitespace included.
+ * `input` を空白も含めてトークンに分割する。
+ *
+ * 空の入力はトークンなし。リテラル `true` `false` `null` は 1 つのトークンになる。
  *
  * ```test
  * (""): []
  * ("true"): [{ type: "True", value: "true", offset: 0 }]
- * ("[1, null]"): [{ type: "LeftBracket", value: "[", offset: 0 }, { type: "Number", value: "1", offset: 1 }, { type: "Comma", value: ",", offset: 2 }, { type: "Whitespace", value: " ", offset: 3 }, { type: "Null", value: "null", offset: 4 }, { type: "RightBracket", value: "]", offset: 8 }]
+ * ("false"): [{ type: "False", value: "false", offset: 0 }]
+ * ("null"): [{ type: "Null", value: "null", offset: 0 }]
+ * ```
+ *
+ * 数値と文字列は書かれたままの文字列を持つ。文字列トークンは引用符も含む。
+ *
+ * ```test
+ * ("-1.5e3"): [{ type: "Number", value: "-1.5e3", offset: 0 }]
+ * ('"a\\nb"'): [{ type: "String", value: '"a\\nb"', offset: 0 }]
+ * ```
+ *
+ * 区切り記号はそれぞれ 1 文字のトークンになる。`offset` は各トークンの開始位置。
+ *
+ * ```test
+ * ("{}[]:,"): [{ type: "LeftBrace", value: "{", offset: 0 }, { type: "RightBrace", value: "}", offset: 1 }, { type: "LeftBracket", value: "[", offset: 2 }, { type: "RightBracket", value: "]", offset: 3 }, { type: "Colon", value: ":", offset: 4 }, { type: "Comma", value: ",", offset: 5 }]
  * ('{"k":-0.5}'): [{ type: "LeftBrace", value: "{", offset: 0 }, { type: "String", value: '"k"', offset: 1 }, { type: "Colon", value: ":", offset: 4 }, { type: "Number", value: "-0.5", offset: 5 }, { type: "RightBrace", value: "}", offset: 9 }]
- * // The tokenizer does not check the grammar, only the tokens
+ * ```
+ *
+ * 続いた空白は 1 つのトークンにまとまる。
+ *
+ * ```test
+ * (" \t\r\n "): [{ type: "Whitespace", value: " \t\r\n ", offset: 0 }]
+ * ("[1, null]"): [{ type: "LeftBracket", value: "[", offset: 0 }, { type: "Number", value: "1", offset: 1 }, { type: "Comma", value: ",", offset: 2 }, { type: "Whitespace", value: " ", offset: 3 }, { type: "Null", value: "null", offset: 4 }, { type: "RightBracket", value: "]", offset: 8 }]
+ * ```
+ *
+ * トークナイザは文法を検査せず、トークンだけを検査する。並びがおかしくても、
+ * トークンとして正しければ分割できる。
+ *
+ * ```test
  * ("]]"): [{ type: "RightBracket", value: "]", offset: 0 }, { type: "RightBracket", value: "]", offset: 1 }]
+ * ("nullnull"): [{ type: "Null", value: "null", offset: 0 }, { type: "Null", value: "null", offset: 4 }]
+ * ```
+ *
+ * どのトークンにもならない文字があるとエラー。リテラルは小文字だけで、
+ * 途中で切れていてもいけない。
+ *
+ * ```test
  * ("nul"): throws
  * ("True"): throws
+ * ("NULL"): throws
+ * ("truex"): throws
  * ("'a'"): throws
+ * ("[1, @]"): throws
  * ```
  */
 export function tokenize(input: string): Token[] {

@@ -8,8 +8,8 @@ on:
 
 permissions: {}
 
-# Only the latest push to a pull request needs checking. Runs on main are
-# never cancelled: each is a group of its own.
+# PR では最新の push だけをチェックすればよい。main での実行はそれぞれが
+# 別のグループなので、キャンセルされない。
 concurrency:
   group: check-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
